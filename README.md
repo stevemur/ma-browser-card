@@ -242,6 +242,7 @@ show_all_playing_players: true  # strip above the player bar listing other playi
 | `player_position`    | No       | bottom  | Position the player to the bottom or top                         |
 | `tile_size`          | No       | 105     | Adjusts the size of the displayed artwork tiles                  |
 | `home_order`         | No       | see below | List of `home_sections` keys setting the order sections appear on the home screen |
+| `search_trigger`     | No       | `enter`   | `enter`: search when you press Enter or click the search icon. `typing`: search automatically after a short pause in typing |
 | `search_order`       | No       | see below | List of section keys (`albums`, `artists`, `tracks`, `playlists`, `podcasts`, `audiobooks`, `radio`) setting the order sections appear in on search results |
 | `home_sections`      | No       |         |                                                                  |
 | `radio`              | No       | 50      | Set number of saved radio stations to display                    |

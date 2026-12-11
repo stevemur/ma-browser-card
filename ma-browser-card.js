@@ -97,6 +97,10 @@
  *     - recently_added
  *     - discover
  *
+ *   # When to search: 'enter' (default) searches when you press Enter or
+ *   # click the search icon. 'typing' searches automatically as you type.
+ *   search_trigger: enter
+ *
  *   # Order sections appear in on the search results screen.
  *   # Omit to use the default order shown here.
  *   search_order:
@@ -654,7 +658,7 @@ class MABrowserCard extends HTMLElement {
       <div class="main">
         <div class="topbar"><div class="search-wrap">
           <span class="search-ico" id="searchIco" style="font-size:calc(14px * var(--fs,1));color:var(--t3)">&#x2315;&#xFE0E;</span><div class="search-spin" id="searchSpin"></div>
-          <input class="search-inp" id="searchInp" type="text" placeholder="Search everything&hellip;" />
+          <input class="search-inp" id="searchInp" type="text" placeholder="${this._config.search_trigger === 'typing' ? 'Search everything&hellip;' : 'Search, then press Enter&hellip;'}" enterkeyhint="search" />
           <button class="search-clear" id="searchClear">&#x2715;&#xFE0E;</button>
         </div></div>
         <div class="scroll" id="scroll"><div class="state-box"><div class="spinner"></div><span>Connecting&hellip;</span></div></div>
@@ -667,25 +671,47 @@ class MABrowserCard extends HTMLElement {
     );
     const searchEl = this.shadowRoot.getElementById('searchInp');
     const clearBtn = this.shadowRoot.getElementById('searchClear');
+    // search_trigger: 'enter' (default) searches only when the user presses Enter
+    // or clicks the search icon. 'typing' searches automatically after a pause.
+    const searchOnType = this._config.search_trigger === 'typing';
+    const runSearch = (qt) => {
+      this._searchQ = qt;
+      clearTimeout(this._searchTimer);
+      this._cancelSearch();
+      this._navStack = [];
+      qt ? this._renderGlobalSearch(qt) : this._renderView(this._view);
+    };
     const searchHandler = (e) => {
       const q = searchEl.value;
       clearBtn.classList.toggle('visible', q.length > 0);
       const qt = q.trim();
+      if (!searchOnType) {
+        // Enter mode: typing does not search. Emptying the box returns to the view.
+        if (!qt && this._searchQ) runSearch('');
+        return;
+      }
       // Ignore key releases that did not change the text (arrows, Shift, and the
-      // keyup that follows each input event). Enter always runs the search again.
-      if (e && e.type === 'keyup' && e.key !== 'Enter' && qt === this._searchQ) return;
+      // keyup that follows each input event).
+      if (e && e.type === 'keyup' && qt === this._searchQ) return;
       this._searchQ = qt;
       clearTimeout(this._searchTimer);
       this._cancelSearch();
       if (qt) this._setSearchBusy(true);
-      this._searchTimer = setTimeout(() => {
-        this._navStack = [];
-        qt ? this._renderGlobalSearch(qt) : this._renderView(this._view);
-      }, SEARCH_DEBOUNCE_MS);
+      this._searchTimer = setTimeout(() => runSearch(qt), SEARCH_DEBOUNCE_MS);
     };
     searchEl.addEventListener('input', searchHandler);
     searchEl.addEventListener('keyup', searchHandler);
-    searchEl.addEventListener('keydown', e => e.stopPropagation());
+    searchEl.addEventListener('keydown', e => {
+      e.stopPropagation();
+      // Enter always runs the search now, in both modes.
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); runSearch(searchEl.value.trim()); }
+    });
+    const searchIco = this.shadowRoot.getElementById('searchIco');
+    if (searchIco) {
+      searchIco.style.cursor = 'pointer';
+      searchIco.title = 'Search';
+      searchIco.addEventListener('click', () => runSearch(searchEl.value.trim()));
+    }
     clearBtn.addEventListener('click', () => { searchEl.value = ''; clearBtn.classList.remove('visible'); clearTimeout(this._searchTimer); this._cancelSearch(); this._searchQ = ''; this._navStack = []; this._renderView(this._view); });
     this.shadowRoot.getElementById('playerSel').addEventListener('change', e => {
       const v = e.target.value;

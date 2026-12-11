@@ -1,6 +1,9 @@
 # MA Browser Card
 
 ## Unreleased
+Changed
+- Search now runs when you press Enter or click the search icon, not on every key press. Set `search_trigger: typing` to search automatically as you type (the previous behaviour, now with an 800 ms pause).
+
 Fixed
 - Search could show no results, or results for an older search, when a slow search finished after a newer one. The card now shows only the response for the newest search, and clearing the search or changing views cancels a pending search.
 - Search now waits 800 ms (was 400 ms) after the last key press, so fewer overlapping requests go to slow providers.
