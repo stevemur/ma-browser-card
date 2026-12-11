@@ -339,6 +339,9 @@ const CSS = `
   .search-inp::placeholder { color:var(--t3); }
   .search-clear { background:none; border:none; color:var(--t3); cursor:pointer; font-size:calc(14px * var(--fs,1)); line-height:1; padding:0; display:none; }
   .search-clear.visible { display:block; }
+  .search-spin { width:14px; height:14px; border:2px solid var(--bg3); border-top-color:var(--gold); border-radius:50%; animation:spin .75s linear infinite; display:none; flex-shrink:0; }
+  .search-spin.visible { display:block; }
+  .search-ico.hidden { display:none; }
   .scroll { flex:1; overflow-y:auto; padding:13px; scrollbar-width:thin; scrollbar-color:var(--bg3) transparent; }
   .scroll::-webkit-scrollbar { width:4px; }
   .scroll::-webkit-scrollbar-thumb { background:var(--bg3); border-radius:2px; }
@@ -460,6 +463,10 @@ const CSS = `
 // plus their display labels — shared by the card (rendering) and the
 // editor (the reorder UI).
 const DEFAULT_HOME_ORDER = ['continue_podcasts','continue_audiobooks','favourite_playlists','favourite_albums','favourite_artists','favourite_tracks','radio','recently_played','recently_added','discover'];
+// Wait this long after the last key press before searching. Searches through
+// streaming providers can take several seconds, so a short delay starts many
+// overlapping requests.
+const SEARCH_DEBOUNCE_MS = 800;
 const DEFAULT_SEARCH_ORDER = ['albums','artists','tracks','playlists','podcasts','audiobooks','radio'];
 const HOME_ORDER_LABELS = {
   continue_podcasts: 'Up Next \u2013 Podcasts', continue_audiobooks: 'Continue Listening \u2013 Audiobooks',
@@ -646,7 +653,7 @@ class MABrowserCard extends HTMLElement {
       ${outerLogo}<div class="sidebar">${innerContent}</div>
       <div class="main">
         <div class="topbar"><div class="search-wrap">
-          <span style="font-size:calc(14px * var(--fs,1));color:var(--t3)">&#x2315;&#xFE0E;</span>
+          <span class="search-ico" id="searchIco" style="font-size:calc(14px * var(--fs,1));color:var(--t3)">&#x2315;&#xFE0E;</span><div class="search-spin" id="searchSpin"></div>
           <input class="search-inp" id="searchInp" type="text" placeholder="Search everything&hellip;" />
           <button class="search-clear" id="searchClear">&#x2715;&#xFE0E;</button>
         </div></div>
@@ -660,19 +667,26 @@ class MABrowserCard extends HTMLElement {
     );
     const searchEl = this.shadowRoot.getElementById('searchInp');
     const clearBtn = this.shadowRoot.getElementById('searchClear');
-    const searchHandler = () => {
+    const searchHandler = (e) => {
       const q = searchEl.value;
       clearBtn.classList.toggle('visible', q.length > 0);
+      const qt = q.trim();
+      // Ignore key releases that did not change the text (arrows, Shift, and the
+      // keyup that follows each input event). Enter always runs the search again.
+      if (e && e.type === 'keyup' && e.key !== 'Enter' && qt === this._searchQ) return;
+      this._searchQ = qt;
       clearTimeout(this._searchTimer);
+      this._cancelSearch();
+      if (qt) this._setSearchBusy(true);
       this._searchTimer = setTimeout(() => {
         this._navStack = [];
-        q.trim() ? this._renderGlobalSearch(q.trim()) : this._renderView(this._view);
-      }, 400);
+        qt ? this._renderGlobalSearch(qt) : this._renderView(this._view);
+      }, SEARCH_DEBOUNCE_MS);
     };
     searchEl.addEventListener('input', searchHandler);
     searchEl.addEventListener('keyup', searchHandler);
     searchEl.addEventListener('keydown', e => e.stopPropagation());
-    clearBtn.addEventListener('click', () => { searchEl.value = ''; clearBtn.classList.remove('visible'); this._navStack = []; this._renderView(this._view); });
+    clearBtn.addEventListener('click', () => { searchEl.value = ''; clearBtn.classList.remove('visible'); clearTimeout(this._searchTimer); this._cancelSearch(); this._searchQ = ''; this._navStack = []; this._renderView(this._view); });
     this.shadowRoot.getElementById('playerSel').addEventListener('change', e => {
       const v = e.target.value;
       if (v) this._selectPlayer(v, true); else this._selectedPlayer = null;
@@ -1495,7 +1509,7 @@ class MABrowserCard extends HTMLElement {
     this.shadowRoot.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
     if(btn) btn.classList.add('active');
     this._$('searchInp').value=''; this._$('searchClear').classList.remove('visible');
-    clearTimeout(this._searchTimer); this._navStack = [];
+    clearTimeout(this._searchTimer); this._cancelSearch(); this._searchQ = ''; this._navStack = [];
     if(this._imgObserver) this._imgObserver.disconnect();
     if(this._queueVisible) this._hideQueue();
     this._renderView(view);
@@ -1510,11 +1524,24 @@ class MABrowserCard extends HTMLElement {
     }
   }
 
+  // Make any search that is still waiting for a response out of date.
+  _cancelSearch() { this._gsSeq = (this._gsSeq || 0) + 1; this._setSearchBusy(false); }
+  _setSearchBusy(on) {
+    this._$('searchSpin')?.classList.toggle('visible', !!on);
+    this._$('searchIco')?.classList.toggle('hidden', !!on);
+  }
+
   async _renderGlobalSearch(q) {
+    // Each search gets a number. A response is shown only if no newer search,
+    // clear or navigation has happened since this search started.
+    const seq = (this._gsSeq = (this._gsSeq || 0) + 1);
     this._curScreen = () => this._renderGlobalSearch(q);
-    this._loading();
+    this._lazyStop(); if (this._imgObserver) this._imgObserver.disconnect();
+    this._scroll().innerHTML = `<div class="state-box"><div class="spinner"></div><span>Searching for &ldquo;${this._esc(q)}&rdquo;&hellip;</span></div>`;
+    this._setSearchBusy(true);
     try {
       const res=await this._search(q,50);
+      if (seq !== this._gsSeq) return;
       const albums=res.albums??[],artists=res.artists??[],tracks=res.tracks??[],radio=res.radio??[],playlists=res.playlists??[];
       const podcasts=res.podcasts??[],audiobooks=res.audiobooks??[];
       const sectionDefs = {
@@ -1532,7 +1559,12 @@ class MABrowserCard extends HTMLElement {
         ? `<div class="section"><div class="sec-hdr"><span class="sec-title">Search: ${this._esc(q)}</span></div></div>` + order.map(k=>sectionDefs[k]||'').join('')
         : `<div class="state-box">No results for "${this._esc(q)}"</div>`;
       this._scroll().innerHTML=html; this._hydrateImages(); this._attachClickHandler();
-    } catch(e){this._err(e,()=>this._renderGlobalSearch(q));}
+    } catch(e){
+      if (seq !== this._gsSeq) return;
+      this._err(e,()=>this._renderGlobalSearch(q));
+    } finally {
+      if (seq === this._gsSeq) this._setSearchBusy(false);
+    }
   }
 
   async _renderHome() {

@@ -1,5 +1,14 @@
 # MA Browser Card
 
+## Unreleased
+Fixed
+- Search could show no results, or results for an older search, when a slow search finished after a newer one. The card now shows only the response for the newest search, and clearing the search or changing views cancels a pending search.
+- Search now waits 800 ms (was 400 ms) after the last key press, so fewer overlapping requests go to slow providers.
+- Key releases that do not change the search text (arrows, Shift) no longer start a new search. Enter still runs the search again.
+
+Added
+- Loading spinner in the search box and in the results area while a search runs.
+
 ## V 3.13.0
 ** Please Note Name Change**
 From this release the card will appear in the dashboard list and Marketplace as "Music Assistant Media Hub" to better reflect what the card now does. The code of the card will still display ma-browser-card in places and this is to help prevent breaking changes.
